@@ -1,0 +1,66 @@
+name: Build Lost Soul
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build VST3
+        run: cmake --build build --config Release --target LostSoul_VST3
+
+      - name: Stage artifacts
+        shell: bash
+        run: |
+          mkdir -p staging
+          find build -path "*/Release/VST3/*.vst3" -exec cp -r {} staging/ \;
+          ls -la staging/
+
+      - name: Upload Windows VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lost-Soul-Windows-VST3
+          path: staging/
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Xcode \
+            -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15
+
+      - name: Build AU
+        run: cmake --build build --config Release --target LostSoul_AU
+
+      - name: Build VST3
+        run: cmake --build build --config Release --target LostSoul_VST3
+
+      - name: Codesign and stage
+        run: |
+          mkdir -p staging
+          AU=$(find build -path "*/Release/AU/*.component" | head -1)
+          VST3=$(find build -path "*/Release/VST3/*.vst3" | head -1)
+          [ -n "$AU" ] && codesign --force --deep --sign - "$AU" && cp -R "$AU" staging/
+          [ -n "$VST3" ] && codesign --force --deep --sign - "$VST3" && cp -R "$VST3" staging/
+          ls -la staging/
+
+      - name: Upload macOS Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lost-Soul-macOS
+          path: staging/
